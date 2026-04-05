@@ -1,0 +1,11 @@
+[project]
+name = "prml"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "confluent>=0.3.2",
+    "confluent-kafka>=2.14.0",
+    "numpy>=2.4.4",
+]

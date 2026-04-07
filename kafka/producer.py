@@ -31,7 +31,7 @@ def produce_kafka(csv_path: Path):
         header = reader.fieldnames
         rows = list(reader)
 
-    time_delay = np.random.randint(0.5, 1.5, size=len(rows))
+    time_delay = np.random.uniform(0.5, 1.5, size=len(rows))
 
     for i, row in enumerate(rows):
         # text = row.get("comment_text", "")

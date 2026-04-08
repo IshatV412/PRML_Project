@@ -16,3 +16,6 @@ config.ini
 
 dataset/
 
+outputs/
+
+saved_models/

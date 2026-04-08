@@ -7,5 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "confluent>=0.3.2",
     "confluent-kafka>=2.14.0",
+    "matplotlib>=3.10.8",
     "numpy>=2.4.4",
+    "river>=0.23.0",
 ]

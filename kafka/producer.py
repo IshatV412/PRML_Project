@@ -1,52 +1,81 @@
 import csv
-from pathlib import Path
-from collections import Counter
-import numpy as np
+import json
+import sys
 import time
+from pathlib import Path
+
+import numpy as np
 from confluent_kafka import Producer
 from config import get_producer_config
-import json
 
 DATASET_DIR = Path(__file__).resolve().parent.parent / "dataset"
 TRAIN_CSV = DATASET_DIR / "train" / "train.csv"
 TEST_CSV = DATASET_DIR / "test" / "test.csv"
 TEST_LABELS_CSV = DATASET_DIR / "test" / "test_labels.csv"
-TOPIC = "hate_detection"
+
+TRAIN_TOPIC = "hate_detection_train"
+TEST_TOPIC = "hate_detection_test"
 
 
 def acked(err, msg):
     if err is not None:
-        print("Failed to deliver message: %s: %s" % (str(msg), str(err)))
-    else:
-        print("Message produced: %s" % (str(msg)))
+        print(f"Failed to deliver message: {err}", file=sys.stderr)
 
 
-def produce_kafka(csv_path: Path):
+def produce_csv(csv_path: Path, topic: str, labels_path: Path | None = None):
+    """Stream rows from *csv_path* to Kafka *topic*.
 
+    For test data, if *labels_path* is given the labels are merged into
+    each message so the consumer can evaluate.
+    """
     conf = get_producer_config()
     producer = Producer(conf)
 
+    # Optionally load test labels keyed by id
+    labels_map: dict[str, dict] = {}
+    if labels_path:
+        with open(labels_path, newline="", encoding="utf-8") as lf:
+            for row in csv.DictReader(lf):
+                # Skip rows where labels are -1 (noise / padding)
+                if row.get("toxic") == "-1":
+                    continue
+                labels_map[row["id"]] = row
+
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
-        header = reader.fieldnames
-        rows = list(reader)
+        count = 0
+        for i, row in enumerate(reader):
+            # Merge labels for test rows
+            if labels_path:
+                lid = row.get("id", "")
+                if lid not in labels_map:
+                    continue  # skip noise rows
+                row.update(labels_map[lid])
 
-    time_delay = np.random.randint(0.5, 1.5, size=len(rows))
+            payload = json.dumps(row).encode("utf-8")
+            producer.produce(topic, key=row.get("id", str(i)), value=payload, callback=acked)
+            count += 1
 
-    for i, row in enumerate(rows):
-        # text = row.get("comment_text", "")
-        # msg = {
-        #     header[0]: row[0],
+            if count % 10_000 == 0:
+                producer.flush()
+                print(f"  [{topic}] Produced {count:,} messages …")
 
-        # }
-        # preview = (text[:80] + "…") if len(text) > 80 else text
-        # display = {k: (preview if k == "comment_text" else v) for k, v in row.items()}
-        # print(f"  [{i}] {display}")
-        time.sleep(time_delay[i])
-        byte_row = json.dumps(row).encode('utf-8')
-        producer.produce(TOPIC, key="message", value=byte_row, callback=acked)
+    producer.flush()
+    print(f"✔ [{topic}] Done — {count:,} messages produced from {csv_path.name}")
 
-        producer.poll(1)
 
-if __name__=="__main__":
-    produce_kafka(TRAIN_CSV)
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Produce training/test data to Kafka")
+    parser.add_argument("--mode", choices=["train", "test", "both"], default="both",
+                        help="Which dataset to stream (default: both)")
+    args = parser.parse_args()
+
+    if args.mode in ("train", "both"):
+        print(f"\n→ Streaming training data …")
+        produce_csv(TRAIN_CSV, TRAIN_TOPIC)
+
+    if args.mode in ("test", "both"):
+        print(f"\n→ Streaming test data …")
+        produce_csv(TEST_CSV, TEST_TOPIC, labels_path=TEST_LABELS_CSV)

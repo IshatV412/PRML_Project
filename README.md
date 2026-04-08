@@ -1,4 +1,82 @@
-# Toxic Comment Classification
+# Toxic Comment Classification — Streaming Ensemble
+
+Classification of streaming text data using online ML ensembles with multiple embedding strategies.
+
+## Architecture
+
+```
+CSV  →  Kafka Producer  →  Kafka Topic  →  Kafka Consumer  →  Embedder  →  Ensemble  →  Metrics/Plots
+                                                                   ↑            ↑
+                                                              6 options    HAT + ARF + LR
+```
+
+## Project Structure
+
+```
+kafka/
+├── config.py / config.ini         # Kafka connection config
+├── producer.py                    # Streams CSV rows to Kafka topics
+├── consumer.py                    # Consumes stream, trains & evaluates
+├── cli.py                         # CLI inference (no Kafka needed)
+├── embeddings/
+│   ├── bow.py                     # Bag of Words
+│   ├── tfidf.py                   # Online TF-IDF
+│   ├── ngram.py                   # Word bi-grams + char tri-grams
+│   ├── hashing.py                 # Hashing vectorizer
+│   ├── distilbert_emb.py          # DistilBERT sentence embeddings
+│   └── fasttext_emb.py            # FastText word-vector averaging
+└── models/
+    ├── ensemble.py                # Multi-label voting ensemble (river)
+    └── metrics.py                 # Rolling metrics + plotting
+```
+
+## ML Models (Online — river)
+
+| Model | Description |
+|-------|-------------|
+| **Hoeffding Adaptive Tree** | Online decision tree with drift detection |
+| **Adaptive Random Forest** | Ensemble of Hoeffding trees |
+| **Online Logistic Regression** | SGD-based linear model |
+
+Prediction = majority vote across all three models, per label.
+
+## Embeddings
+
+| Embedding | Type | Dimension |
+|-----------|------|-----------|
+| Bag of Words | Sparse | Variable |
+| TF-IDF (online) | Sparse | Variable |
+| N-gram (word+char) | Sparse | Variable |
+| Hashing Vectorizer | Sparse | 16,384 |
+| DistilBERT | Dense | 768 |
+| FastText | Dense | 300 |
+
+## Usage
+
+### 1. Stream data (Producer)
+
+```bash
+cd kafka
+python producer.py --mode train    # stream training data only
+python producer.py --mode test     # stream test data only
+python producer.py --mode both     # stream both (default)
+```
+
+### 2. Train & evaluate (Consumer)
+
+```bash
+python consumer.py --embedding bow         # single embedding
+python consumer.py --embedding tfidf
+python consumer.py --embedding all         # run all embeddings + comparison plot
+```
+
+### 3. CLI inference (no Kafka)
+
+```bash
+python cli.py                                     # interactive mode
+python cli.py --embedding tfidf                    # use TF-IDF
+python cli.py --text "you are terrible"            # single prediction
+```
 
 ## Dataset
 
